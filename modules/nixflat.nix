@@ -104,14 +104,19 @@ let
   # above.
   distinctUrlsFor = entries: lib.unique (map (a: a.remoteUrl) entries);
   byRemoteName = lib.groupBy (a: a.remoteName) resolvedApps;
-  nameConflicts = lib.filterAttrs (_name: entries: lib.length (distinctUrlsFor entries) > 1) byRemoteName;
+  nameConflicts = lib.filterAttrs (
+    _name: entries: lib.length (distinctUrlsFor entries) > 1
+  ) byRemoteName;
 
   # Every DISTINCT remote the resolved apps actually need, deduplicated by name — built from
   # byRemoteName's own grouping rather than filtering a list, so two apps naming the same remote
   # never produce two `remote-add` lines for it. In the conflict case above, the first url seen
   # wins here — irrelevant to correctness, since the assertion already refuses the build; this
   # value only has to be deterministic, not "right", for a config the build rejects anyway.
-  remotes = lib.mapAttrsToList (name: entries: { inherit name; url = lib.head (distinctUrlsFor entries); }) byRemoteName;
+  remotes = lib.mapAttrsToList (name: entries: {
+    inherit name;
+    url = lib.head (distinctUrlsFor entries);
+  }) byRemoteName;
 
   # The remotes ./install.nix must `remote-add` ITSELF, which is not all of them. A remote whose
   # every app carries a `flatpakref` is registered by `flatpak install --from` -- with the signing
@@ -119,8 +124,9 @@ let
   # remote WITHOUT a key first, and `--if-not-exists` would then leave that keyless one in place.
   # Filtering on "every app", not "any app": one app still installing by remote name genuinely
   # needs the remote to exist beforehand.
-  refCoveredRemotes = lib.attrNames
-    (lib.filterAttrs (_n: entries: lib.all (a: a.flatpakref != null) entries) byRemoteName);
+  refCoveredRemotes = lib.attrNames (
+    lib.filterAttrs (_n: entries: lib.all (a: a.flatpakref != null) entries) byRemoteName
+  );
   remotesNeedingAdd = lib.filter (r: !(lib.elem r.name refCoveredRemotes)) remotes;
 
   # THE flatpak RUNTIME PACKAGE ITSELF, for the Arch/system-manager plane. Gated on the exact same
@@ -205,31 +211,33 @@ in
 
   config = {
     assertions =
-      lib.mapAttrsToList
-        (id: entries:
-          let distinct = distinctRemotesFor entries; in
-          {
-            assertion = false;
-            message = ''
-              nixflat.apps: "${id}" is declared with ${toString (lib.length distinct)} different remotes (${
-                lib.concatMapStringsSep ", " (r: "${r.remoteName} -> ${r.remoteUrl}") distinct
-              }) — two catalogues disagree about where this app lives. Fix one of them rather than
-              letting `remote-add --if-not-exists` silently pick whichever renders first.
-            '';
-          })
-        idConflicts
-      ++ lib.mapAttrsToList
-        (name: entries:
-          let distinct = distinctUrlsFor entries; in
-          {
-            assertion = false;
-            message = ''
-              nixflat.apps: remote "${name}" is declared with ${toString (lib.length distinct)} different URLs (${
-                lib.concatStringsSep ", " distinct
-              }) — two catalogues disagree about what this remote points to.
-            '';
-          })
-        nameConflicts;
+      lib.mapAttrsToList (
+        id: entries:
+        let
+          distinct = distinctRemotesFor entries;
+        in
+        {
+          assertion = false;
+          message = ''
+            nixflat.apps: "${id}" is declared with ${toString (lib.length distinct)} different remotes (${
+              lib.concatMapStringsSep ", " (r: "${r.remoteName} -> ${r.remoteUrl}") distinct
+            }) — two catalogues disagree about where this app lives. Fix one of them rather than
+            letting `remote-add --if-not-exists` silently pick whichever renders first.
+          '';
+        }
+      ) idConflicts
+      ++ lib.mapAttrsToList (
+        name: entries:
+        let
+          distinct = distinctUrlsFor entries;
+        in
+        {
+          assertion = false;
+          message = ''
+            nixflat.apps: remote "${name}" is declared with ${toString (lib.length distinct)} different URLs (${lib.concatStringsSep ", " distinct}) — two catalogues disagree about what this remote points to.
+          '';
+        }
+      ) nameConflicts;
 
     nixflat.resolvedApps = resolvedApps;
     nixflat.remotes = remotes;

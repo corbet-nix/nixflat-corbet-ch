@@ -14,7 +14,8 @@
     nixpkgs.url = "github:NixOS/nixpkgs/nixos-unstable";
   };
 
-  outputs = { self, nixpkgs }:
+  outputs =
+    { self, nixpkgs }:
     let
       # ONLY THE SYSTEM THESE CHECKS CAN GENUINELY BE BUILT ON, which is the narrower claim and the
       # honest one. The eval checks are real derivations, and an aarch64-linux derivation cannot be
@@ -55,6 +56,6 @@
       # remote-aware rendering of it).
       checks = forAllSystems (system: import ./checks { pkgs = pkgsFor system; });
 
-      formatter = forAllSystems (system: (pkgsFor system).nixpkgs-fmt);
+      formatter = forAllSystems (system: (pkgsFor system).nixfmt-rfc-style);
     };
 }

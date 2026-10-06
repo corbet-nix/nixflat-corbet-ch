@@ -29,57 +29,86 @@ let
   # unconditionally (the id/remote-conflict guards) even though most fixtures below never trip it.
   systemSurfaceStub = { lib, ... }: {
     options = {
-      systemd.services = lib.mkOption { type = lib.types.attrsOf lib.types.attrs; default = { }; };
-      assertions = lib.mkOption { type = lib.types.listOf lib.types.attrs; default = [ ]; };
+      systemd.services = lib.mkOption {
+        type = lib.types.attrsOf lib.types.attrs;
+        default = { };
+      };
+      assertions = lib.mkOption {
+        type = lib.types.listOf lib.types.attrs;
+        default = [ ];
+      };
     };
   };
 
-  evalMod = extraConfig: (lib.evalModules {
-    modules = [
-      systemSurfaceStub
-      { _module.args.pkgs = pkgs; }
-      ../modules/nixflat.nix
-      ../modules/install.nix
-      extraConfig
-    ];
-  }).config;
+  evalMod =
+    extraConfig:
+    (lib.evalModules {
+      modules = [
+        systemSurfaceStub
+        { _module.args.pkgs = pkgs; }
+        ../modules/nixflat.nix
+        ../modules/install.nix
+        extraConfig
+      ];
+    }).config;
 
   # Stub of the ONE upstream option modules/nixos.nix reaches for, `services.flatpak.enable` —
   # same technique as systemSurfaceStub above: a real NixOS evaluation is not under test here,
   # only whether this repo's own module sets the option correctly.
   nixosSurfaceStub = { lib, ... }: {
-    options.services.flatpak.enable = lib.mkOption { type = lib.types.bool; default = false; };
+    options.services.flatpak.enable = lib.mkOption {
+      type = lib.types.bool;
+      default = false;
+    };
   };
 
-  evalNixosMod = extraConfig: (lib.evalModules {
-    modules = [
-      systemSurfaceStub
-      nixosSurfaceStub
-      { _module.args.pkgs = pkgs; }
-      ../modules/nixflat.nix
-      ../modules/install.nix
-      ../modules/nixos.nix
-      extraConfig
-    ];
-  }).config;
+  evalNixosMod =
+    extraConfig:
+    (lib.evalModules {
+      modules = [
+        systemSurfaceStub
+        nixosSurfaceStub
+        { _module.args.pkgs = pkgs; }
+        ../modules/nixflat.nix
+        ../modules/install.nix
+        ../modules/nixos.nix
+        extraConfig
+      ];
+    }).config;
 
   check = name: ok: detail: { inherit name ok detail; };
 
   scriptOf = cfg: cfg.systemd.services.nixflat-install.script or "";
   linesOf = script: lib.splitString "\n" script;
 
-  flathub = { remoteName = "flathub"; remoteUrl = "https://flathub.org/repo/flathub.flatpakrepo"; };
-  threema = { remoteName = "threema-desktop"; remoteUrl = "https://releases.threema.ch/flatpak/threema-desktop/"; };
+  flathub = {
+    remoteName = "flathub";
+    remoteUrl = "https://flathub.org/repo/flathub.flatpakrepo";
+  };
+  threema = {
+    remoteName = "threema-desktop";
+    remoteUrl = "https://releases.threema.ch/flatpak/threema-desktop/";
+  };
 
   # ── Fixture 1: ONLY a non-Flathub app declared ──
   cfgNonFlathubOnly = evalMod {
-    nixflat.apps = [{ id = "ch.threema.threema-desktop"; inherit (threema) remoteName remoteUrl; }];
+    nixflat.apps = [
+      {
+        id = "ch.threema.threema-desktop";
+        inherit (threema) remoteName remoteUrl;
+      }
+    ];
   };
 
   # ── Fixture 2: ONLY a genuine Flathub app declared — the unaffected case the fix must not
   # regress ──
   cfgFlathubOnly = evalMod {
-    nixflat.apps = [{ id = "com.discordapp.Discord"; inherit (flathub) remoteName remoteUrl; }];
+    nixflat.apps = [
+      {
+        id = "com.discordapp.Discord";
+        inherit (flathub) remoteName remoteUrl;
+      }
+    ];
   };
 
   # A `.flatpakref` for the same app. Threema publishes one and NO `.flatpakrepo` (four
@@ -90,8 +119,14 @@ let
   # ── Fixture 3: BOTH together — proves no cross-wiring between the two remotes ──
   cfgMixed = evalMod {
     nixflat.apps = [
-      { id = "ch.threema.threema-desktop"; inherit (threema) remoteName remoteUrl; }
-      { id = "com.discordapp.Discord"; inherit (flathub) remoteName remoteUrl; }
+      {
+        id = "ch.threema.threema-desktop";
+        inherit (threema) remoteName remoteUrl;
+      }
+      {
+        id = "com.discordapp.Discord";
+        inherit (flathub) remoteName remoteUrl;
+      }
     ];
   };
 
@@ -103,15 +138,26 @@ let
   # toggle nobody set ──
   cfgNixosEmpty = evalNixosMod { };
   cfgNixosFlathubOnly = evalNixosMod {
-    nixflat.apps = [{ id = "com.discordapp.Discord"; inherit (flathub) remoteName remoteUrl; }];
+    nixflat.apps = [
+      {
+        id = "com.discordapp.Discord";
+        inherit (flathub) remoteName remoteUrl;
+      }
+    ];
   };
 
   # ── Fixture 5: two DIFFERENT apps from two (hypothetical) catalogues naming the SAME remote —
   # one `remote-add`, not two ──
   cfgSharedRemote = evalMod {
     nixflat.apps = [
-      { id = "com.discordapp.Discord"; inherit (flathub) remoteName remoteUrl; }
-      { id = "org.libreoffice.LibreOffice"; inherit (flathub) remoteName remoteUrl; }
+      {
+        id = "com.discordapp.Discord";
+        inherit (flathub) remoteName remoteUrl;
+      }
+      {
+        id = "org.libreoffice.LibreOffice";
+        inherit (flathub) remoteName remoteUrl;
+      }
     ];
   };
 
@@ -119,8 +165,14 @@ let
   # one install line, not two ──
   cfgExactDuplicate = evalMod {
     nixflat.apps = [
-      { id = "com.discordapp.Discord"; inherit (flathub) remoteName remoteUrl; }
-      { id = "com.discordapp.Discord"; inherit (flathub) remoteName remoteUrl; }
+      {
+        id = "com.discordapp.Discord";
+        inherit (flathub) remoteName remoteUrl;
+      }
+      {
+        id = "com.discordapp.Discord";
+        inherit (flathub) remoteName remoteUrl;
+      }
     ];
   };
 
@@ -128,16 +180,31 @@ let
   # silently letting one win ──
   cfgIdConflict = evalMod {
     nixflat.apps = [
-      { id = "com.discordapp.Discord"; inherit (flathub) remoteName remoteUrl; }
-      { id = "com.discordapp.Discord"; remoteName = "some-other-remote"; remoteUrl = "https://example.com/repo"; }
+      {
+        id = "com.discordapp.Discord";
+        inherit (flathub) remoteName remoteUrl;
+      }
+      {
+        id = "com.discordapp.Discord";
+        remoteName = "some-other-remote";
+        remoteUrl = "https://example.com/repo";
+      }
     ];
   };
 
   # ── Fixture 8: same remote name, two DIFFERENT urls — a real conflict, must be refused ──
   cfgRemoteConflict = evalMod {
     nixflat.apps = [
-      { id = "com.discordapp.Discord"; remoteName = "flathub"; remoteUrl = "https://flathub.org/repo/flathub.flatpakrepo"; }
-      { id = "org.libreoffice.LibreOffice"; remoteName = "flathub"; remoteUrl = "https://example.com/not-flathub"; }
+      {
+        id = "com.discordapp.Discord";
+        remoteName = "flathub";
+        remoteUrl = "https://flathub.org/repo/flathub.flatpakrepo";
+      }
+      {
+        id = "org.libreoffice.LibreOffice";
+        remoteName = "flathub";
+        remoteUrl = "https://example.com/not-flathub";
+      }
     ];
   };
 
@@ -145,14 +212,27 @@ let
   # bare ostree repo imports no key, and `--if-not-exists` would then leave that keyless remote
   # in place for `install --from` to fail against. ──
   cfgRefOnly = evalMod {
-    nixflat.apps = [{ id = "ch.threema.threema-desktop"; inherit (threema) remoteName remoteUrl; flatpakref = threemaRef; }];
+    nixflat.apps = [
+      {
+        id = "ch.threema.threema-desktop";
+        inherit (threema) remoteName remoteUrl;
+        flatpakref = threemaRef;
+      }
+    ];
   };
 
   # ── Fixture: a ref app and a Flathub app together — the real host shape. ──
   cfgRefMixed = evalMod {
     nixflat.apps = [
-      { id = "ch.threema.threema-desktop"; inherit (threema) remoteName remoteUrl; flatpakref = threemaRef; }
-      { id = "com.discordapp.Discord"; inherit (flathub) remoteName remoteUrl; }
+      {
+        id = "ch.threema.threema-desktop";
+        inherit (threema) remoteName remoteUrl;
+        flatpakref = threemaRef;
+      }
+      {
+        id = "com.discordapp.Discord";
+        inherit (flathub) remoteName remoteUrl;
+      }
     ];
   };
 
@@ -160,139 +240,195 @@ let
   # the app without a ref installs by remote name and needs it to exist. "Every app", not "any". ──
   cfgRefPartial = evalMod {
     nixflat.apps = [
-      { id = "ch.threema.threema-desktop"; inherit (threema) remoteName remoteUrl; flatpakref = threemaRef; }
-      { id = "ch.threema.threema-work-desktop"; inherit (threema) remoteName remoteUrl; }
+      {
+        id = "ch.threema.threema-desktop";
+        inherit (threema) remoteName remoteUrl;
+        flatpakref = threemaRef;
+      }
+      {
+        id = "ch.threema.threema-work-desktop";
+        inherit (threema) remoteName remoteUrl;
+      }
     ];
   };
 
   results = [
     # ── the signing-key bug: a bare-repo remote has no key, so the ref is the only way in ──
     (check "flatpakref/installs-with-from"
-      (lib.hasInfix "flatpak install --system --noninteractive --from ${threemaRef}" (scriptOf cfgRefOnly))
-      "script: ${scriptOf cfgRefOnly}")
+      (lib.hasInfix "flatpak install --system --noninteractive --from ${threemaRef}" (
+        scriptOf cfgRefOnly
+      ))
+      "script: ${scriptOf cfgRefOnly}"
+    )
 
     # The half that actually fixes it. Pre-adding the remote keyless first is what broke the live
     # host: remote-add succeeded, imported nothing, and every later op failed on an unverifiable
     # summary. A suite checking only the --from line above would pass on that broken version too.
-    (check "flatpakref/its-remote-is-not-pre-added"
-      (!(lib.hasInfix "remote-add --system --if-not-exists threema-desktop" (scriptOf cfgRefOnly)))
-      "script: ${scriptOf cfgRefOnly}")
+    (check "flatpakref/its-remote-is-not-pre-added" (
+      !(lib.hasInfix "remote-add --system --if-not-exists threema-desktop" (scriptOf cfgRefOnly))
+    ) "script: ${scriptOf cfgRefOnly}")
 
-    (check "flatpakref/does-not-install-by-remote-name"
-      (!(lib.hasInfix "flatpak install --system --noninteractive threema-desktop ch.threema.threema-desktop" (scriptOf cfgRefOnly)))
-      "script: ${scriptOf cfgRefOnly}")
+    (check "flatpakref/does-not-install-by-remote-name" (
+      !(lib.hasInfix "flatpak install --system --noninteractive threema-desktop ch.threema.threema-desktop" (
+        scriptOf cfgRefOnly
+      ))
+    ) "script: ${scriptOf cfgRefOnly}")
 
     # A ref app must not suppress an unrelated remote that a different app still needs.
-    (check "flatpakref/flathub-is-still-added-alongside"
-      (lib.hasInfix "flatpak remote-add --system --if-not-exists flathub https://flathub.org/repo/flathub.flatpakrepo" (scriptOf cfgRefMixed)
-        && !(lib.hasInfix "remote-add --system --if-not-exists threema-desktop" (scriptOf cfgRefMixed)))
-      "script: ${scriptOf cfgRefMixed}")
+    (check "flatpakref/flathub-is-still-added-alongside" (
+      lib.hasInfix "flatpak remote-add --system --if-not-exists flathub https://flathub.org/repo/flathub.flatpakrepo" (
+        scriptOf cfgRefMixed
+      )
+      && !(lib.hasInfix "remote-add --system --if-not-exists threema-desktop" (scriptOf cfgRefMixed))
+    ) "script: ${scriptOf cfgRefMixed}")
 
     (check "flatpakref/flathub-app-still-installs-by-remote-name"
-      (lib.hasInfix "flatpak install --system --noninteractive flathub com.discordapp.Discord" (scriptOf cfgRefMixed))
-      "script: ${scriptOf cfgRefMixed}")
+      (lib.hasInfix "flatpak install --system --noninteractive flathub com.discordapp.Discord" (
+        scriptOf cfgRefMixed
+      ))
+      "script: ${scriptOf cfgRefMixed}"
+    )
 
     # The "every app, not any app" boundary: one app on this remote has no ref, so the remote is
     # genuinely needed and must still be added.
     (check "flatpakref/partial-coverage-still-adds-the-remote"
-      (lib.hasInfix "flatpak remote-add --system --if-not-exists threema-desktop https://releases.threema.ch/flatpak/threema-desktop/" (scriptOf cfgRefPartial))
-      "script: ${scriptOf cfgRefPartial}")
+      (lib.hasInfix "flatpak remote-add --system --if-not-exists threema-desktop https://releases.threema.ch/flatpak/threema-desktop/" (
+        scriptOf cfgRefPartial
+      ))
+      "script: ${scriptOf cfgRefPartial}"
+    )
 
     # ── the bug this suite exists to catch, permanently ──
     (check "non-flathub/adds-its-own-remote"
-      (lib.hasInfix "flatpak remote-add --system --if-not-exists threema-desktop https://releases.threema.ch/flatpak/threema-desktop/" (scriptOf cfgNonFlathubOnly))
-      "script: ${scriptOf cfgNonFlathubOnly}")
+      (lib.hasInfix "flatpak remote-add --system --if-not-exists threema-desktop https://releases.threema.ch/flatpak/threema-desktop/" (
+        scriptOf cfgNonFlathubOnly
+      ))
+      "script: ${scriptOf cfgNonFlathubOnly}"
+    )
 
-    (check "non-flathub/does-not-add-flathub"
-      (!(lib.hasInfix "remote-add --system --if-not-exists flathub" (scriptOf cfgNonFlathubOnly)))
-      "script: ${scriptOf cfgNonFlathubOnly}")
+    (check "non-flathub/does-not-add-flathub" (
+      !(lib.hasInfix "remote-add --system --if-not-exists flathub" (scriptOf cfgNonFlathubOnly))
+    ) "script: ${scriptOf cfgNonFlathubOnly}")
 
-    (check "non-flathub/installs-from-its-own-remote-not-flathub"
-      (lib.hasInfix "flatpak install --system --noninteractive threema-desktop ch.threema.threema-desktop" (scriptOf cfgNonFlathubOnly)
-        && !(lib.hasInfix "flatpak install --system --noninteractive flathub ch.threema.threema-desktop" (scriptOf cfgNonFlathubOnly)))
-      "script: ${scriptOf cfgNonFlathubOnly}")
+    (check "non-flathub/installs-from-its-own-remote-not-flathub" (
+      lib.hasInfix "flatpak install --system --noninteractive threema-desktop ch.threema.threema-desktop" (
+        scriptOf cfgNonFlathubOnly
+      )
+      && !(lib.hasInfix "flatpak install --system --noninteractive flathub ch.threema.threema-desktop" (
+        scriptOf cfgNonFlathubOnly
+      ))
+    ) "script: ${scriptOf cfgNonFlathubOnly}")
 
     # ── the flip side: a genuine Flathub app is unaffected ──
     (check "flathub-only/adds-flathub-remote"
-      (lib.hasInfix "flatpak remote-add --system --if-not-exists flathub https://flathub.org/repo/flathub.flatpakrepo" (scriptOf cfgFlathubOnly))
-      "script: ${scriptOf cfgFlathubOnly}")
+      (lib.hasInfix "flatpak remote-add --system --if-not-exists flathub https://flathub.org/repo/flathub.flatpakrepo" (
+        scriptOf cfgFlathubOnly
+      ))
+      "script: ${scriptOf cfgFlathubOnly}"
+    )
 
-    (check "flathub-only/does-not-add-threema-remote"
-      (!(lib.hasInfix "threema-desktop" (scriptOf cfgFlathubOnly)))
-      "script: ${scriptOf cfgFlathubOnly}")
+    (check "flathub-only/does-not-add-threema-remote" (
+      !(lib.hasInfix "threema-desktop" (scriptOf cfgFlathubOnly))
+    ) "script: ${scriptOf cfgFlathubOnly}")
 
     (check "flathub-only/installs-discord-from-flathub"
-      (lib.hasInfix "flatpak install --system --noninteractive flathub com.discordapp.Discord" (scriptOf cfgFlathubOnly))
-      "script: ${scriptOf cfgFlathubOnly}")
+      (lib.hasInfix "flatpak install --system --noninteractive flathub com.discordapp.Discord" (
+        scriptOf cfgFlathubOnly
+      ))
+      "script: ${scriptOf cfgFlathubOnly}"
+    )
 
     # ── mixed: BOTH remotes present, each app installs from ITS OWN remote, never crossed ──
-    (check "mixed/adds-both-remotes"
-      (lib.hasInfix "remote-add --system --if-not-exists flathub https://flathub.org/repo/flathub.flatpakrepo" (scriptOf cfgMixed)
-        && lib.hasInfix "remote-add --system --if-not-exists threema-desktop https://releases.threema.ch/flatpak/threema-desktop/" (scriptOf cfgMixed))
-      "script: ${scriptOf cfgMixed}")
+    (check "mixed/adds-both-remotes" (
+      lib.hasInfix "remote-add --system --if-not-exists flathub https://flathub.org/repo/flathub.flatpakrepo" (
+        scriptOf cfgMixed
+      )
+      && lib.hasInfix "remote-add --system --if-not-exists threema-desktop https://releases.threema.ch/flatpak/threema-desktop/" (
+        scriptOf cfgMixed
+      )
+    ) "script: ${scriptOf cfgMixed}")
 
     (check "mixed/threema-installs-from-threema-remote"
-      (lib.hasInfix "flatpak install --system --noninteractive threema-desktop ch.threema.threema-desktop" (scriptOf cfgMixed))
-      "script: ${scriptOf cfgMixed}")
+      (lib.hasInfix "flatpak install --system --noninteractive threema-desktop ch.threema.threema-desktop" (
+        scriptOf cfgMixed
+      ))
+      "script: ${scriptOf cfgMixed}"
+    )
 
-    (check "mixed/discord-installs-from-flathub-not-threema-remote"
-      (lib.hasInfix "flatpak install --system --noninteractive flathub com.discordapp.Discord" (scriptOf cfgMixed)
-        && !(lib.hasInfix "flatpak install --system --noninteractive threema-desktop com.discordapp.Discord" (scriptOf cfgMixed)))
-      "script: ${scriptOf cfgMixed}")
+    (check "mixed/discord-installs-from-flathub-not-threema-remote" (
+      lib.hasInfix "flatpak install --system --noninteractive flathub com.discordapp.Discord" (
+        scriptOf cfgMixed
+      )
+      && !(lib.hasInfix "flatpak install --system --noninteractive threema-desktop com.discordapp.Discord" (
+        scriptOf cfgMixed
+      ))
+    ) "script: ${scriptOf cfgMixed}")
 
     # ── nothing declared: the oneshot renders no unit at all ──
-    (check "empty/unit-absent"
-      (!(cfgEmpty.systemd.services ? "nixflat-install"))
-      "systemd.services keys: ${builtins.toJSON (builtins.attrNames cfgEmpty.systemd.services)}")
+    (check "empty/unit-absent" (
+      !(cfgEmpty.systemd.services ? "nixflat-install")
+    ) "systemd.services keys: ${builtins.toJSON (builtins.attrNames cfgEmpty.systemd.services)}")
 
     # ── the flatpak RUNTIME package, Arch/system-manager plane: nixflat.archPackages tracks
     # resolvedApps, gains nothing when nothing is declared ──
-    (check "runtime/arch-empty-publishes-no-package"
-      (cfgEmpty.nixflat.archPackages == [ ])
-      "archPackages: ${builtins.toJSON cfgEmpty.nixflat.archPackages}")
+    (check "runtime/arch-empty-publishes-no-package" (
+      cfgEmpty.nixflat.archPackages == [ ]
+    ) "archPackages: ${builtins.toJSON cfgEmpty.nixflat.archPackages}")
 
-    (check "runtime/arch-with-apps-publishes-flatpak"
-      (cfgFlathubOnly.nixflat.archPackages == [ "flatpak" ])
-      "archPackages: ${builtins.toJSON cfgFlathubOnly.nixflat.archPackages}")
+    (check "runtime/arch-with-apps-publishes-flatpak" (
+      cfgFlathubOnly.nixflat.archPackages == [ "flatpak" ]
+    ) "archPackages: ${builtins.toJSON cfgFlathubOnly.nixflat.archPackages}")
 
     # ── the flatpak RUNTIME package, NixOS plane: services.flatpak.enable tracks resolvedApps,
     # the exact same signal as the Arch plane's archPackages above and the oneshot's own mkIf ──
-    (check "runtime/nixos-empty-does-not-enable-services-flatpak"
-      (cfgNixosEmpty.services.flatpak.enable == false)
-      "services.flatpak.enable: ${builtins.toJSON cfgNixosEmpty.services.flatpak.enable}")
+    (check "runtime/nixos-empty-does-not-enable-services-flatpak" (
+      cfgNixosEmpty.services.flatpak.enable == false
+    ) "services.flatpak.enable: ${builtins.toJSON cfgNixosEmpty.services.flatpak.enable}")
 
-    (check "runtime/nixos-with-apps-enables-services-flatpak"
-      (cfgNixosFlathubOnly.services.flatpak.enable == true)
-      "services.flatpak.enable: ${builtins.toJSON cfgNixosFlathubOnly.services.flatpak.enable}")
+    (check "runtime/nixos-with-apps-enables-services-flatpak" (
+      cfgNixosFlathubOnly.services.flatpak.enable == true
+    ) "services.flatpak.enable: ${builtins.toJSON cfgNixosFlathubOnly.services.flatpak.enable}")
 
     # ── dedup: same remote named by two different apps produces ONE remote-add ──
-    (check "dedup/shared-remote-adds-once"
-      (lib.length (lib.filter (l: lib.hasInfix "remote-add --system --if-not-exists flathub " l) (linesOf (scriptOf cfgSharedRemote))) == 1)
-      "script: ${scriptOf cfgSharedRemote}")
+    (check "dedup/shared-remote-adds-once" (
+      lib.length (
+        lib.filter (l: lib.hasInfix "remote-add --system --if-not-exists flathub " l) (
+          linesOf (scriptOf cfgSharedRemote)
+        )
+      ) == 1
+    ) "script: ${scriptOf cfgSharedRemote}")
 
-    (check "dedup/shared-remote-still-installs-both-apps"
-      (lib.hasInfix "flatpak install --system --noninteractive flathub com.discordapp.Discord" (scriptOf cfgSharedRemote)
-        && lib.hasInfix "flatpak install --system --noninteractive flathub org.libreoffice.LibreOffice" (scriptOf cfgSharedRemote))
-      "script: ${scriptOf cfgSharedRemote}")
+    (check "dedup/shared-remote-still-installs-both-apps" (
+      lib.hasInfix "flatpak install --system --noninteractive flathub com.discordapp.Discord" (
+        scriptOf cfgSharedRemote
+      )
+      && lib.hasInfix "flatpak install --system --noninteractive flathub org.libreoffice.LibreOffice" (
+        scriptOf cfgSharedRemote
+      )
+    ) "script: ${scriptOf cfgSharedRemote}")
 
     # ── dedup: the exact same app declared twice installs ONCE ──
-    (check "dedup/exact-duplicate-app-installs-once"
-      (lib.length (lib.filter (l: lib.hasInfix "flatpak install --system --noninteractive flathub com.discordapp.Discord" l) (linesOf (scriptOf cfgExactDuplicate))) == 1)
-      "script: ${scriptOf cfgExactDuplicate}")
+    (check "dedup/exact-duplicate-app-installs-once" (
+      lib.length (
+        lib.filter (
+          l: lib.hasInfix "flatpak install --system --noninteractive flathub com.discordapp.Discord" l
+        ) (linesOf (scriptOf cfgExactDuplicate))
+      ) == 1
+    ) "script: ${scriptOf cfgExactDuplicate}")
 
     # ── conflicts are refused, not arbitrarily resolved ──
-    (check "conflict/same-id-different-remote-is-refused"
-      (lib.any (a: a.assertion == false) cfgIdConflict.assertions)
-      "assertions: ${builtins.toJSON cfgIdConflict.assertions}")
+    (check "conflict/same-id-different-remote-is-refused" (lib.any (
+      a: a.assertion == false
+    ) cfgIdConflict.assertions) "assertions: ${builtins.toJSON cfgIdConflict.assertions}")
 
-    (check "conflict/same-remote-name-different-url-is-refused"
-      (lib.any (a: a.assertion == false) cfgRemoteConflict.assertions)
-      "assertions: ${builtins.toJSON cfgRemoteConflict.assertions}")
+    (check "conflict/same-remote-name-different-url-is-refused" (lib.any (
+      a: a.assertion == false
+    ) cfgRemoteConflict.assertions) "assertions: ${builtins.toJSON cfgRemoteConflict.assertions}")
 
     # ── the happy-path fixtures above must NOT trip any conflict assertion ──
-    (check "no-false-positive/mixed-has-no-assertions"
-      (cfgMixed.assertions == [ ])
-      "assertions: ${builtins.toJSON cfgMixed.assertions}")
+    (check "no-false-positive/mixed-has-no-assertions" (
+      cfgMixed.assertions == [ ]
+    ) "assertions: ${builtins.toJSON cfgMixed.assertions}")
   ];
 
   failed = builtins.filter (r: !r.ok) results;
@@ -300,21 +436,18 @@ let
   report = lib.concatMapStringsSep "\n" (r: "  - ${r.name}: ${r.detail}") failed;
 
   eval-checks =
-    if failed != [ ]
-    then
+    if failed != [ ] then
       throw ''
         nixflat eval-checks FAILED (${toString (builtins.length failed)}/${toString (builtins.length results)}):
         ${report}
       ''
     else
-    # Depending on `passedCount` forces `results` (and every `check` assertion above), so the
-    # checks genuinely run under `nix flake check` rather than merely being defined.
-      pkgs.runCommand "nixflat-eval-checks"
-        { passedCount = toString (builtins.length results); }
-        ''
-          echo "all $passedCount nixflat eval checks passed"
-          touch $out
-        '';
+      # Depending on `passedCount` forces `results` (and every `check` assertion above), so the
+      # checks genuinely run under `nix flake check` rather than merely being defined.
+      pkgs.runCommand "nixflat-eval-checks" { passedCount = toString (builtins.length results); } ''
+        echo "all $passedCount nixflat eval checks passed"
+        touch $out
+      '';
 in
 {
   inherit eval-checks;

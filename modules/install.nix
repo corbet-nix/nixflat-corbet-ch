@@ -41,7 +41,12 @@
 # identical installer for that layer. See README.md for the full reasoning and what a consumer
 # who wants deeper desktop integration adds themselves.
 #
-{ config, lib, pkgs, ... }:
+{
+  config,
+  lib,
+  pkgs,
+  ...
+}:
 let
   cfg = config.nixflat;
 in
@@ -73,9 +78,12 @@ in
         '') cfg.remotesNeedingAdd}
         ${lib.concatMapStringsSep "\n" (a: ''
           if ! flatpak info --system ${lib.escapeShellArg a.id} >/dev/null 2>&1; then
-            ${if a.flatpakref != null
-              then "flatpak install --system --noninteractive --from ${lib.escapeShellArg a.flatpakref}"
-              else "flatpak install --system --noninteractive ${lib.escapeShellArg a.remoteName} ${lib.escapeShellArg a.id}"}
+            ${
+              if a.flatpakref != null then
+                "flatpak install --system --noninteractive --from ${lib.escapeShellArg a.flatpakref}"
+              else
+                "flatpak install --system --noninteractive ${lib.escapeShellArg a.remoteName} ${lib.escapeShellArg a.id}"
+            }
           fi
         '') cfg.resolvedApps}
       '';
