@@ -112,7 +112,7 @@ let
   };
 
   # A `.flatpakref` for the same app. Threema publishes one and NO `.flatpakrepo` (four
-  # conventional paths probed, all 404, 2026-08-04), which is why the ref is the only mechanism
+  # conventional paths probed, all 404), which is why the ref is the only mechanism
   # that carries this remote's signing key.
   threemaRef = "https://releases.threema.ch/flatpak/threema-desktop/ch.threema.threema-desktop.flatpakref";
 
