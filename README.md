@@ -2,7 +2,9 @@
 
 Declarative Flatpak app delivery for a NixOS / system-manager fleet: one option
 (`nixflat.apps`) declares which Flatpak apps a host has and which remote each app comes
-from, and one systemd oneshot converges the host to that set.
+from, one systemd oneshot converges the host to that set, and an optional second option
+group (`nixflat.remoteUpdates`) renders a polkit rule allowing named users to run
+Flatpak updates from a non-local (remote) session.
 
 ## What this is
 
@@ -52,6 +54,12 @@ All options live under the `nixflat` namespace in `modules/nixflat.nix`.
 | `nixflat.remotes` | `listOf` remote entry | computed | Every distinct remote the resolved apps need, deduplicated by name; read-only and internal. |
 | `nixflat.remotesNeedingAdd` | `listOf` remote entry | computed | The subset of `remotes` the installer must `remote-add` itself, i.e. remotes not fully covered by `.flatpakref` installs; read-only and internal. |
 | `nixflat.archPackages` | `listOf str` | computed | `[ "flatpak" ]` when `resolvedApps != [ ]`, `[ ]` otherwise; read-only. Published for a consumer's package reconciler. |
+| `nixflat.remoteUpdates.enable` | `bool` | `false` | Render and wire the polkit rule allowing non-local Flatpak updates. Independent of `nixflat.apps`. |
+| `nixflat.remoteUpdates.users` | `listOf str` | `[ ]` | Usernames allowed to perform the update actions non-locally. Must not be empty (and must contain no empty names) when enabled. |
+| `nixflat.remoteUpdates.group` | `nullOr str` | `"wheel"` | Group the subject must also be in, or `null` to skip the group check. |
+| `nixflat.remoteUpdates.actions` | `listOf str` | seven update actions (below) | Flatpak polkit action IDs the rule allows. Must not be empty when enabled. |
+| `nixflat.remoteUpdates.ruleName` | `str` | `"49-flatpak-updates.rules"` | Filename (no path separators) of the rendered rule on the Arch / system-manager plane. |
+| `nixflat.remoteUpdates.ruleText` | `str` | computed | Rendered polkit JavaScript rule, or `""` when disabled; read-only and internal. Consumed by both backends. |
 
 `apps` is deduplicated by exact `(id, remoteName, remoteUrl)` match. Two entries that share an
 `id` but name different remotes, or two remotes that share a `name` but point at different
@@ -72,6 +80,29 @@ URLs, produce a failed build assertion; they are not silently resolved.
 |---|---|---|---|
 | `nixflat.remotes.*.name` | `str` | required | Remote name. |
 | `nixflat.remotes.*.url` | `str` | required | Remote URL. |
+
+### Remote updates (`nixflat.remoteUpdates.*`)
+
+A Flatpak update started from a remote session (for example over SSH) is denied by the
+default polkit policy, because there is no local interactive seat to authorize it. Setting
+`nixflat.remoteUpdates.enable = true` with a list of usernames renders a polkit rule that
+returns `polkit.Result.YES` for those users (and, by default, members of the `wheel` group)
+performing the update actions.
+
+The seven default action IDs are `org.freedesktop.Flatpak.app-update`,
+`org.freedesktop.Flatpak.runtime-update`, `org.freedesktop.Flatpak.runtime-install`,
+`org.freedesktop.Flatpak.update-remote`, `org.freedesktop.Flatpak.modify-repo`,
+`org.freedesktop.Flatpak.appstream-update` and
+`org.freedesktop.Flatpak.metadata-update`. `org.freedesktop.Flatpak.app-install`
+deliberately stays on the default policy, so a remote session still cannot silently install
+a new application.
+
+Plane wiring: the Arch / system-manager backend writes the rendered text to
+`/etc/polkit-1/rules.d/<ruleName>` through `environment.etc` with
+`replaceExisting = true`; the NixOS backend contributes the same text through upstream
+`security.polkit.extraConfig`. Enabling `remoteUpdates` is independent of `nixflat.apps`:
+the rule is emitted even when no apps are declared, while the installer unit and the NixOS
+`services.flatpak.enable` service remain gated on `resolvedApps != [ ]`.
 
 ## Installer behaviour
 
@@ -97,8 +128,14 @@ uninstalled, and updates are left to Flatpak's own mechanism.
 The NixOS backend (`modules/nixos.nix`) additionally sets `services.flatpak.enable = true`
 under the same `resolvedApps != [ ]` condition. That is an upstream nixpkgs option which
 installs the `flatpak` package and registers it with D-Bus and systemd. The Arch backend
-(`modules/arch.nix`) sets nothing itself; the runtime package is `nixflat.archPackages`, for
-the consumer to wire into its own reconciler.
+(`modules/arch.nix`) sets nothing itself for the runtime package; the package name is
+`nixflat.archPackages`, for the consumer to wire into its own reconciler.
+
+The `remoteUpdates` polkit rule is wired separately on each plane and is not gated on
+`resolvedApps`: Arch / system-manager writes `/etc/polkit-1/rules.d/<ruleName>` via
+`environment.etc` with `replaceExisting = true`, while NixOS contributes the same rendered
+text via `security.polkit.extraConfig`. Enabling `remoteUpdates` therefore works on a host
+that declares no apps for the installer to converge.
 
 ## Usage
 
@@ -143,6 +180,17 @@ To use the policy layer without the installer, import
 `inputs.nixflat.nixosModules.nixflat` or `inputs.nixflat.systemManagerModules.nixflat`
 instead.
 
+To allow Flatpak updates from a remote session, on either plane:
+
+```nix
+nixflat.remoteUpdates = {
+  enable = true;
+  users = [ "alice" ];
+};
+```
+
+This is independent of `nixflat.apps`: it may be set on a host that declares no apps.
+
 The flake input itself is whatever location the flake is fetched from, for example
 `inputs.nixflat.url = "git+https://example.org/nixflat.git";`.
 
@@ -163,11 +211,12 @@ The flake input itself is whatever location the flake is fetched from, for examp
 
 `checks/default.nix` returns one output, `eval-checks`, so `nix flake check` builds
 `checks.x86_64-linux.eval-checks`. The checks are evaluated with `lib.evalModules` against
-stubs of `systemd.services`, `assertions` and `services.flatpak.enable`; no NixOS or
-system-manager system is built and no Flatpak operation runs. The derivation throws with a
-report of every failing check; otherwise it succeeds.
+stubs of `systemd.services`, `assertions`, `services.flatpak.enable`,
+`security.polkit.extraConfig` and `environment.etc`; no NixOS or system-manager system is
+built and no Flatpak operation runs. The derivation throws with a report of every failing
+check; otherwise it succeeds.
 
-The 26 named checks cover:
+The 39 named checks cover:
 
 | Group | What it verifies |
 |---|---|
@@ -181,6 +230,7 @@ The 26 named checks cover:
 | `dedup/*` | A remote shared by two apps produces one `remote-add` and installs both apps; an exact duplicate app installs once. |
 | `conflict/*` | Same id with different remotes, and same remote name with different URLs, produce failing assertions. |
 | `no-false-positive/mixed-has-no-assertions` | The mixed happy-path fixture trips no conflict assertion. |
+| `remote-updates/*` | The rendered polkit rule covers the seven default update actions and excludes `app-install`; the Arch plane writes `/etc/polkit-1/rules.d/<ruleName>` with `replaceExisting = true`, the NixOS plane sets `security.polkit.extraConfig`, both only when enabled; multi-user, null-group, custom-rule-name and conflict (empty users/actions, slash in rule name) cases hold; and enabling `remoteUpdates` with no apps still emits the rule on both planes while the installer unit and `services.flatpak.enable` stay off. |
 
 CI runs these through the shared `ccid` runner, configured in `.ci/ccid.toml`:
 
@@ -199,8 +249,8 @@ content-keyed result reuse.
 | `flake.nix` | Flake entry point: `nixosModules`, `systemManagerModules`, `checks`, `formatter`. |
 | `modules/nixflat.nix` | Policy: `nixflat.apps`, dedup, conflict assertions, `resolvedApps`, `remotes`, `remotesNeedingAdd`, `archPackages`. |
 | `modules/install.nix` | Shared APP installer (systemd oneshot); imports `modules/nixflat.nix`. |
-| `modules/nixos.nix` | NixOS backend: imports the installer, sets `services.flatpak.enable`. |
-| `modules/arch.nix` | Arch / system-manager backend: imports the installer; runtime package comes from `archPackages`. |
+| `modules/nixos.nix` | NixOS backend: imports the installer, sets `services.flatpak.enable`, and contributes the `remoteUpdates` rule via `security.polkit.extraConfig`. |
+| `modules/arch.nix` | Arch / system-manager backend: imports the installer; runtime package comes from `archPackages`; the `remoteUpdates` rule is written via `environment.etc`. |
 | `checks/default.nix` | The `eval-checks` output. |
 | `.ci/ccid.toml` | Check selections and CI job definitions; `.forgejo/workflows/*` are generated from it. |
 | `.ci/run-cached.sh` | Runs the selected checks with cached results in CI. |

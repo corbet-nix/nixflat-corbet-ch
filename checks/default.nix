@@ -52,15 +52,24 @@ let
       ];
     }).config;
 
-  # Stub of the ONE upstream option modules/nixos.nix reaches for, `services.flatpak.enable` —
-  # same technique as systemSurfaceStub above: a real NixOS evaluation is not under test here,
-  # only whether this repo's own module sets the option correctly.
-  nixosSurfaceStub = { lib, ... }: {
-    options.services.flatpak.enable = lib.mkOption {
-      type = lib.types.bool;
-      default = false;
+  # Stub of the upstream options modules/nixos.nix reaches for, `services.flatpak.enable` and
+  # `security.polkit.extraConfig` — same technique as systemSurfaceStub above: a real NixOS
+  # evaluation is not under test here, only whether this repo's own module sets the options
+  # correctly.
+  nixosSurfaceStub =
+    { lib, ... }:
+    {
+      options = {
+        services.flatpak.enable = lib.mkOption {
+          type = lib.types.bool;
+          default = false;
+        };
+        security.polkit.extraConfig = lib.mkOption {
+          type = lib.types.lines;
+          default = "";
+        };
+      };
     };
-  };
 
   evalNixosMod =
     extraConfig:
@@ -220,6 +229,30 @@ let
       enable = true;
       users = [ "alice" ];
       ruleName = "bad/name.rules";
+    };
+  };
+
+  # ── Fixtures for remoteUpdates on the NixOS backend ──
+  cfgNixosRemoteEnabled = evalNixosMod {
+    nixflat.remoteUpdates = {
+      enable = true;
+      users = [ "alice" ];
+    };
+  };
+
+  # ── Fixtures: remoteUpdates enabled with an empty apps list, on both planes ──
+  cfgArchRemoteNoApps = evalArchMod {
+    nixflat.apps = [ ];
+    nixflat.remoteUpdates = {
+      enable = true;
+      users = [ "alice" ];
+    };
+  };
+  cfgNixosRemoteNoApps = evalNixosMod {
+    nixflat.apps = [ ];
+    nixflat.remoteUpdates = {
+      enable = true;
+      users = [ "alice" ];
     };
   };
 
@@ -585,6 +618,34 @@ let
     (check "remote-updates/conflict-slash-in-rule-name-is-refused" (lib.any (a: a.assertion == false)
       cfgArchRemoteSlashRuleName.assertions
     ) "assertions: ${builtins.toJSON cfgArchRemoteSlashRuleName.assertions}")
+
+    # ── remoteUpdates NixOS backend wiring ──
+    (check "remote-updates/nixos-disabled-leaves-polkit-empty" (
+      cfgNixosEmpty.security.polkit.extraConfig == ""
+    ) "extraConfig: ${builtins.toJSON cfgNixosEmpty.security.polkit.extraConfig}")
+
+    (check "remote-updates/nixos-enabled-sets-polkit-extra-config" (
+      lib.hasInfix "subject.user == \"alice\"" cfgNixosRemoteEnabled.security.polkit.extraConfig
+      && lib.hasInfix "subject.isInGroup(\"wheel\")" cfgNixosRemoteEnabled.security.polkit.extraConfig
+      && lib.hasInfix "org.freedesktop.Flatpak.app-update" cfgNixosRemoteEnabled.security.polkit.extraConfig
+      && cfgNixosRemoteEnabled.assertions == [ ]
+    ) "extraConfig: ${builtins.toJSON cfgNixosRemoteEnabled.security.polkit.extraConfig}")
+
+    # ── remoteUpdates is independent of the apps list: enabling it with no apps still
+    # emits the rule on both planes, while the installer unit and the NixOS runtime
+    # service stay absent ──
+    (check "remote-updates/independent-of-apps-list"
+      (
+        (cfgArchRemoteNoApps.environment.etc ? "polkit-1/rules.d/49-flatpak-updates.rules")
+        && lib.hasInfix "subject.user == \"alice\"" (archRuleTextOf cfgArchRemoteNoApps)
+        && !(cfgArchRemoteNoApps.systemd.services ? "nixflat-install")
+        && cfgNixosRemoteNoApps.security.polkit.extraConfig != ""
+        && lib.hasInfix "subject.user == \"alice\"" cfgNixosRemoteNoApps.security.polkit.extraConfig
+        && !(cfgNixosRemoteNoApps.systemd.services ? "nixflat-install")
+        && cfgNixosRemoteNoApps.services.flatpak.enable == false
+      )
+      "arch etc keys: ${builtins.toJSON (builtins.attrNames cfgArchRemoteNoApps.environment.etc)}; nixos extraConfig: ${builtins.toJSON cfgNixosRemoteNoApps.security.polkit.extraConfig}"
+    )
   ];
 
   failed = builtins.filter (r: !r.ok) results;

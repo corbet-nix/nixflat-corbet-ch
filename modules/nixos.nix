@@ -19,6 +19,14 @@
 # ./nixflat.nix and re-read here rather than re-derived, so a consumer who imports this flake but
 # declares no apps gains nothing extra — this plane's exact counterpart to ./nixflat.nix's own
 # `archPackages` for the Arch/system-manager plane.
+#
+# The polkit rule for non-local Flatpak updates (`nixflat.remoteUpdates`), by contrast, is gated
+# ONLY on `remoteUpdates.enable`. The runtime *service* above stays gated on `resolvedApps`,
+# because enabling `services.flatpak` with no declared apps would converge nothing; the polkit
+# rule is wanted even on a host that declares no apps for the installer to converge, because
+# `flatpak update` from a remote session is wanted there too. This is the NixOS counterpart to
+# modules/arch.nix's `environment.etc` wiring: the same rendered text (`cfg.remoteUpdates.ruleText`)
+# contributed here via upstream `security.polkit.extraConfig`.
 { config, lib, ... }:
 let
   cfg = config.nixflat;
@@ -26,7 +34,12 @@ in
 {
   imports = [ ./install.nix ];
 
-  config = lib.mkIf (cfg.resolvedApps != [ ]) {
-    services.flatpak.enable = true;
-  };
+  config = lib.mkMerge [
+    (lib.mkIf (cfg.resolvedApps != [ ]) {
+      services.flatpak.enable = true;
+    })
+    (lib.mkIf cfg.remoteUpdates.enable {
+      security.polkit.extraConfig = cfg.remoteUpdates.ruleText;
+    })
+  ];
 }
