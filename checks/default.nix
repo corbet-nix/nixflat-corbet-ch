@@ -76,6 +76,30 @@ let
       ];
     }).config;
 
+  # Stub of the Arch / system-manager surface modules/arch.nix reaches for: `environment.etc`.
+  archSurfaceStub =
+    { lib, ... }:
+    {
+      options.environment.etc = lib.mkOption {
+        type = lib.types.attrsOf lib.types.attrs;
+        default = { };
+      };
+    };
+
+  evalArchMod =
+    extraConfig:
+    (lib.evalModules {
+      modules = [
+        systemSurfaceStub
+        archSurfaceStub
+        { _module.args.pkgs = pkgs; }
+        ../modules/nixflat.nix
+        ../modules/install.nix
+        ../modules/arch.nix
+        extraConfig
+      ];
+    }).config;
+
   check = name: ok: detail: { inherit name ok detail; };
 
   scriptOf = cfg: cfg.systemd.services.nixflat-install.script or "";
@@ -145,6 +169,62 @@ let
       }
     ];
   };
+
+  # ── Fixtures for remoteUpdates on the Arch / system-manager backend ──
+  cfgArchRemoteDisabled = evalArchMod { };
+  cfgArchRemoteEnabled = evalArchMod {
+    nixflat.remoteUpdates = {
+      enable = true;
+      users = [ "alice" ];
+    };
+  };
+  cfgArchRemoteMultiUser = evalArchMod {
+    nixflat.remoteUpdates = {
+      enable = true;
+      users = [
+        "alice"
+        "bob"
+        "alice"
+      ];
+    };
+  };
+  cfgArchRemoteNullGroup = evalArchMod {
+    nixflat.remoteUpdates = {
+      enable = true;
+      users = [ "alice" ];
+      group = null;
+    };
+  };
+  cfgArchRemoteCustomRuleName = evalArchMod {
+    nixflat.remoteUpdates = {
+      enable = true;
+      users = [ "alice" ];
+      ruleName = "40-custom-flatpak.rules";
+    };
+  };
+  cfgArchRemoteEmptyUsers = evalArchMod {
+    nixflat.remoteUpdates = {
+      enable = true;
+      users = [ ];
+    };
+  };
+  cfgArchRemoteEmptyActions = evalArchMod {
+    nixflat.remoteUpdates = {
+      enable = true;
+      users = [ "alice" ];
+      actions = [ ];
+    };
+  };
+  cfgArchRemoteSlashRuleName = evalArchMod {
+    nixflat.remoteUpdates = {
+      enable = true;
+      users = [ "alice" ];
+      ruleName = "bad/name.rules";
+    };
+  };
+
+  archRuleTextOf =
+    cfg: (cfg.environment.etc."polkit-1/rules.d/49-flatpak-updates.rules" or { }).text or "";
 
   # ── Fixture 5: two DIFFERENT apps from two (hypothetical) catalogues naming the SAME remote —
   # one `remote-add`, not two ──
@@ -429,6 +509,82 @@ let
     (check "no-false-positive/mixed-has-no-assertions" (
       cfgMixed.assertions == [ ]
     ) "assertions: ${builtins.toJSON cfgMixed.assertions}")
+
+    # ── remoteUpdates Arch/system-manager backend wiring ──
+    (check "remote-updates/arch-disabled-writes-no-etc" (
+      !(cfgArchRemoteDisabled.environment.etc ? "polkit-1/rules.d/49-flatpak-updates.rules")
+      && cfgArchRemoteDisabled.nixflat.remoteUpdates.ruleText == ""
+      && cfgArchRemoteDisabled.assertions == [ ]
+    ) "etc keys: ${builtins.toJSON (builtins.attrNames cfgArchRemoteDisabled.environment.etc)}")
+
+    (check "remote-updates/arch-enabled-writes-rule-file"
+      (
+        let
+          entry = cfgArchRemoteEnabled.environment.etc."polkit-1/rules.d/49-flatpak-updates.rules" or { };
+          text = entry.text or "";
+        in
+        (cfgArchRemoteEnabled.environment.etc ? "polkit-1/rules.d/49-flatpak-updates.rules")
+        && (entry.replaceExisting or false) == true
+        && lib.hasInfix "polkit.addRule(function(action, subject)" text
+        && lib.hasInfix "subject.user == \"alice\"" text
+        && lib.hasInfix "subject.isInGroup(\"wheel\")" text
+        && lib.hasInfix "return polkit.Result.YES;" text
+        && cfgArchRemoteEnabled.assertions == [ ]
+      )
+      "entry: ${
+        builtins.toJSON (
+          cfgArchRemoteEnabled.environment.etc."polkit-1/rules.d/49-flatpak-updates.rules" or null
+        )
+      }"
+    )
+
+    (check "remote-updates/default-actions-cover-all-seven-update-actions" (
+      let
+        text = archRuleTextOf cfgArchRemoteEnabled;
+        expectedActions = [
+          "org.freedesktop.Flatpak.app-update"
+          "org.freedesktop.Flatpak.runtime-update"
+          "org.freedesktop.Flatpak.runtime-install"
+          "org.freedesktop.Flatpak.update-remote"
+          "org.freedesktop.Flatpak.modify-repo"
+          "org.freedesktop.Flatpak.appstream-update"
+          "org.freedesktop.Flatpak.metadata-update"
+        ];
+      in
+      lib.all (id: lib.hasInfix id text) expectedActions
+    ) "text: ${archRuleTextOf cfgArchRemoteEnabled}")
+
+    (check "remote-updates/default-actions-exclude-app-install" (
+      !(lib.hasInfix "org.freedesktop.Flatpak.app-install" (archRuleTextOf cfgArchRemoteEnabled))
+    ) "text: ${archRuleTextOf cfgArchRemoteEnabled}")
+
+    (check "remote-updates/multiple-users-parenthesized-and-deduped"
+      (lib.hasInfix "(subject.user == \"alice\" || subject.user == \"bob\")" (
+        archRuleTextOf cfgArchRemoteMultiUser
+      ))
+      "text: ${archRuleTextOf cfgArchRemoteMultiUser}"
+    )
+
+    (check "remote-updates/null-group-omits-group-check" (
+      !(lib.hasInfix "subject.isInGroup" (archRuleTextOf cfgArchRemoteNullGroup))
+    ) "text: ${archRuleTextOf cfgArchRemoteNullGroup}")
+
+    (check "remote-updates/custom-rule-name" (
+      (cfgArchRemoteCustomRuleName.environment.etc ? "polkit-1/rules.d/40-custom-flatpak.rules")
+      && !(cfgArchRemoteCustomRuleName.environment.etc ? "polkit-1/rules.d/49-flatpak-updates.rules")
+    ) "etc keys: ${builtins.toJSON (builtins.attrNames cfgArchRemoteCustomRuleName.environment.etc)}")
+
+    (check "remote-updates/conflict-empty-users-is-refused" (lib.any (a: a.assertion == false)
+      cfgArchRemoteEmptyUsers.assertions
+    ) "assertions: ${builtins.toJSON cfgArchRemoteEmptyUsers.assertions}")
+
+    (check "remote-updates/conflict-empty-actions-is-refused" (lib.any (a: a.assertion == false)
+      cfgArchRemoteEmptyActions.assertions
+    ) "assertions: ${builtins.toJSON cfgArchRemoteEmptyActions.assertions}")
+
+    (check "remote-updates/conflict-slash-in-rule-name-is-refused" (lib.any (a: a.assertion == false)
+      cfgArchRemoteSlashRuleName.assertions
+    ) "assertions: ${builtins.toJSON cfgArchRemoteSlashRuleName.assertions}")
   ];
 
   failed = builtins.filter (r: !r.ok) results;
